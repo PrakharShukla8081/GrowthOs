@@ -6,8 +6,12 @@
 import "dotenv/config";
 import { randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
+import net from "node:net";
 import { PrismaPg } from "@prisma/adapter-pg";
 import { PrismaClient } from "../src/generated/prisma/client";
+
+// Far-away databases need longer than Node's default quarter of a second per address.
+net.setDefaultAutoSelectFamilyAttemptTimeout(10_000);
 
 /** Small CSV reader that understands quoted cells. */
 function parseCsv(text: string): string[][] {
@@ -30,7 +34,7 @@ function parseCsv(text: string): string[][] {
 async function main() {
   const connectionString = process.env.DIRECT_URL || process.env.DATABASE_URL;
   if (!connectionString) throw new Error("Set DATABASE_URL first. See .env.example.");
-  const db = new PrismaClient({ adapter: new PrismaPg({ connectionString }) });
+  const db = new PrismaClient({ adapter: new PrismaPg({ connectionString, connectionTimeoutMillis: 30_000 }), transactionOptions: { maxWait: 60_000, timeout: 120_000 } });
   const [header, ...rows] = parseCsv(readFileSync("prisma/data/foods.csv", "utf8"));
   const foods = rows.map((r) => {
     const f = Object.fromEntries(header!.map((h, i) => [h, r[i] ?? ""])) as Record<string, string>;

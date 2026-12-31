@@ -1,6 +1,6 @@
 {
   "name": "growthos",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "private": true,
   "engines": {
     "node": ">=22"
@@ -17,6 +17,7 @@
     "db:generate": "prisma generate",
     "db:migrate": "prisma migrate dev",
     "db:deploy": "prisma migrate deploy",
+    "db:setup": "node scripts/deploy-db.mjs",
     "db:seed": "prisma db seed",
     "db:studio": "prisma studio",
     "keys": "node scripts/make-keys.mjs",

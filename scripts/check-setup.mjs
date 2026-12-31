@@ -1,6 +1,10 @@
 /** Checks each service in .env and says what is missing. Makes one small, real Gemini request. */
 import "dotenv/config";
+import net from "node:net";
 import pg from "pg";
+
+// Far-away databases need longer than Node's default quarter of a second per address.
+net.setDefaultAutoSelectFamilyAttemptTimeout(10_000);
 
 const e = process.env;
 const ok = (m) => console.info(`OK       ${m}`);
@@ -10,7 +14,7 @@ const bad = (m) => { failed = true; console.info(`PROBLEM  ${m}`); };
 
 if (!e.DATABASE_URL) bad("DATABASE_URL is missing.");
 else {
-  const db = new pg.Client({ connectionString: e.DATABASE_URL, connectionTimeoutMillis: 10_000 });
+  const db = new pg.Client({ connectionString: e.DATABASE_URL, connectionTimeoutMillis: 30_000 });
   try {
     await db.connect();
     const { rows } = await db.query('SELECT count(*)::int AS n FROM "FoodItem"');
