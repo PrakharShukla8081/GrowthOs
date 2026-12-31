@@ -1,0 +1,764 @@
+// GrowthOS data model. See docs/DATABASE.md for the ERD and modelling rules.
+//
+// Ownership rule: every personal table carries userId. Where one personal record
+// points at another (a routine at a goal, a note at a folder), the foreign key is
+// (parentId, userId), so PostgreSQL itself rejects a link to someone else's record.
+
+generator client {
+  provider = "prisma-client"
+  output   = "../src/generated/prisma"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+// ---------------------------------------------------------------- enums
+
+enum GoalStatus {
+  ACTIVE
+  PAUSED
+  COMPLETED
+  ARCHIVED
+}
+
+enum Priority {
+  LOW
+  MEDIUM
+  HIGH
+}
+
+enum Category {
+  HEALTH
+  FITNESS
+  NUTRITION
+  LEARNING
+  COMMUNICATION
+  CAREER
+  PERSONAL_BRAND
+  FINANCE
+  MINDFULNESS
+  OTHER
+}
+
+enum RoutineStatus {
+  ACTIVE
+  PAUSED
+  ARCHIVED
+}
+
+enum ScheduleType {
+  DAILY
+  WEEKDAYS
+  FLEXIBLE_WEEKLY
+  MONTHLY
+  CUSTOM_DATES
+}
+
+enum LogStatus {
+  COMPLETED
+  SKIPPED
+}
+
+enum ChallengeStatus {
+  ACTIVE
+  PAUSED
+  COMPLETED
+  CANCELLED
+  ARCHIVED
+}
+
+enum FoodSource {
+  REFERENCE
+  USER_ENTERED
+  AI_ESTIMATE
+}
+
+enum MeasureUnit {
+  G
+  ML
+  PIECE
+  SERVING
+}
+
+enum MealType {
+  BREAKFAST
+  LUNCH
+  SNACKS
+  DINNER
+  CUSTOM
+}
+
+enum WorkoutType {
+  GYM
+  RUNNING
+  WALKING
+  CUSTOM
+}
+
+enum ReminderTone {
+  FRIENDLY
+  FUNNY
+  MOTIVATIONAL
+  STRICT
+}
+
+enum NotificationType {
+  UPCOMING_TASK
+  MISSED_TASK
+  DAILY_SUMMARY
+  WEEKLY_SUMMARY
+  CHALLENGE_REMINDER
+}
+
+enum PushStatus {
+  NONE
+  PENDING
+  SENT
+  FAILED
+  EXPIRED
+}
+
+enum ProposalStatus {
+  PENDING
+  ACCEPTED
+  REJECTED
+}
+
+enum AIUsageKind {
+  CHAT
+  FOOD_SCAN
+}
+
+enum AIRole {
+  USER
+  ASSISTANT
+}
+
+enum ThemeMode {
+  LIGHT
+  DARK
+  SYSTEM
+}
+
+enum Accent {
+  OCEAN
+  VIOLET
+  EMERALD
+  ROSE
+  AMBER
+  TEAL
+}
+
+// ---------------------------------------------------------------- identity (Better Auth)
+
+model User {
+  id            String   @id @default(uuid(7))
+  name          String
+  email         String   @unique
+  emailVerified Boolean  @default(false)
+  image         String?
+  createdAt     DateTime @default(now()) @db.Timestamptz(3)
+  updatedAt     DateTime @updatedAt @db.Timestamptz(3)
+
+  sessions               Session[]
+  accounts               Account[]
+  profile                UserProfile?
+  themePreference        UserThemePreference?
+  notificationPreference NotificationPreference?
+  goals                  Goal[]
+  routines               Routine[]
+  routineTasks           RoutineTask[]
+  habitLogs              HabitLog[]
+  challenges             Challenge[]
+  challengeTasks         ChallengeTask[]
+  challengeLogs          ChallengeLog[]
+  customFoods            CustomFood[]
+  foodLogs               FoodLog[]
+  weightLogs             WeightLog[]
+  workoutLogs            WorkoutLog[]
+  wellnessLogs           WellnessLog[]
+  noteFolders            NoteFolder[]
+  notes                  Note[]
+  notifications          Notification[]
+  aiConversations        AIConversation[]
+  aiMessages             AIMessage[]
+  aiUsage                AIUsage[]
+  pushSubscriptions      PushSubscription[]
+}
+
+model Session {
+  id        String   @id @default(uuid(7))
+  token     String   @unique
+  expiresAt DateTime @db.Timestamptz(3)
+  ipAddress String?
+  userAgent String?
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
+  updatedAt DateTime @updatedAt @db.Timestamptz(3)
+
+  @@index([userId])
+}
+
+/// Login methods. The scrypt password hash lives here, never on User.
+model Account {
+  id                    String    @id @default(uuid(7))
+  accountId             String
+  providerId            String
+  userId                String
+  user                  User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  accessToken           String?
+  refreshToken          String?
+  idToken               String?
+  accessTokenExpiresAt  DateTime? @db.Timestamptz(3)
+  refreshTokenExpiresAt DateTime? @db.Timestamptz(3)
+  scope                 String?
+  password              String?
+  createdAt             DateTime  @default(now()) @db.Timestamptz(3)
+  updatedAt             DateTime  @updatedAt @db.Timestamptz(3)
+
+  @@unique([providerId, accountId])
+  @@index([userId])
+}
+
+/// Expiring, single-use tokens (password reset).
+model Verification {
+  id         String   @id @default(uuid(7))
+  identifier String
+  value      String
+  expiresAt  DateTime @db.Timestamptz(3)
+  createdAt  DateTime @default(now()) @db.Timestamptz(3)
+  updatedAt  DateTime @updatedAt @db.Timestamptz(3)
+
+  @@index([identifier])
+}
+
+model RateLimit {
+  id          String @id @default(uuid(7))
+  key         String @unique
+  count       Int
+  lastRequest BigInt
+}
+
+// ---------------------------------------------------------------- profile and preferences
+
+model UserProfile {
+  id                 String    @id @default(uuid(7))
+  userId             String    @unique
+  user               User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  username           String?   @unique
+  dateOfBirth        DateTime? @db.Date
+  heightCm           Decimal?  @db.Decimal(5, 1)
+  targetWeightKg     Decimal?  @db.Decimal(5, 2)
+  interests          String[]  @default([])
+  fitnessPreferences String[]  @default([])
+  language           String    @default("en")
+  /// IANA name. Every "today" and week boundary is worked out in this zone.
+  timezone           String    @default("Asia/Kolkata")
+  /// ISO weekday the user's week starts on: 1 = Monday ... 7 = Sunday.
+  weekStartsOn       Int       @default(1) @db.SmallInt
+  /// Set by the user, never suggested as professional advice. Null = no target.
+  dailyCalorieTarget Int?
+  /// When the user agreed to send data to the AI provider. Null = AI features are off.
+  aiConsentAt        DateTime? @db.Timestamptz(3)
+  createdAt          DateTime  @default(now()) @db.Timestamptz(3)
+  updatedAt          DateTime  @updatedAt @db.Timestamptz(3)
+}
+
+model UserThemePreference {
+  id        String    @id @default(uuid(7))
+  userId    String    @unique
+  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  mode      ThemeMode @default(SYSTEM)
+  accent    Accent    @default(EMERALD)
+  createdAt DateTime  @default(now()) @db.Timestamptz(3)
+  updatedAt DateTime  @updatedAt @db.Timestamptz(3)
+}
+
+model NotificationPreference {
+  id               String       @id @default(uuid(7))
+  userId           String       @unique
+  user             User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+  enabled          Boolean      @default(true)
+  tone             ReminderTone @default(FRIENDLY)
+  upcomingTask     Boolean      @default(true)
+  missedTask       Boolean      @default(true)
+  dailySummary     Boolean      @default(true)
+  weeklySummary    Boolean      @default(true)
+  challenge        Boolean      @default(true)
+  /// Local minutes after midnight, in the profile timezone. The range may cross midnight.
+  quietStartMinute Int?         @db.SmallInt
+  quietEndMinute   Int?         @db.SmallInt
+  /// Local time of the daily summary.
+  summaryMinute    Int          @default(1260) @db.SmallInt
+  createdAt        DateTime     @default(now()) @db.Timestamptz(3)
+  updatedAt        DateTime     @updatedAt @db.Timestamptz(3)
+}
+
+// ---------------------------------------------------------------- goals and routines
+
+model Goal {
+  id           String     @id @default(uuid(7))
+  userId       String
+  user         User       @relation(fields: [userId], references: [id], onDelete: Cascade)
+  title        String
+  description  String?
+  category     Category   @default(OTHER)
+  priority     Priority   @default(MEDIUM)
+  status       GoalStatus @default(ACTIVE)
+  startDate    DateTime   @db.Date
+  endDate      DateTime?  @db.Date
+  targetValue  Decimal?   @db.Decimal(12, 2)
+  currentValue Decimal    @default(0) @db.Decimal(12, 2)
+  unit         String?
+  completedAt  DateTime?  @db.Timestamptz(3)
+  createdAt    DateTime   @default(now()) @db.Timestamptz(3)
+  updatedAt    DateTime   @updatedAt @db.Timestamptz(3)
+  routines     Routine[]
+
+  @@unique([id, userId])
+  @@index([userId, status, createdAt])
+}
+
+model Routine {
+  id             String            @id @default(uuid(7))
+  userId         String
+  user           User              @relation(fields: [userId], references: [id], onDelete: Cascade)
+  goalId         String?
+  /// NoAction: deleting a goal must first unlink its routines (goal service does this).
+  goal           Goal?             @relation(fields: [goalId, userId], references: [id, userId], onDelete: NoAction, onUpdate: NoAction)
+  name           String
+  description    String?
+  category       Category          @default(OTHER)
+  status         RoutineStatus     @default(ACTIVE)
+  startDate      DateTime          @db.Date
+  endDate        DateTime?         @db.Date
+  reminderOn     Boolean           @default(false)
+  /// Local minutes after midnight, in the profile timezone.
+  reminderMinute Int?              @db.SmallInt
+  createdAt      DateTime          @default(now()) @db.Timestamptz(3)
+  updatedAt      DateTime          @updatedAt @db.Timestamptz(3)
+  /// Paused date ranges: [{ "from": "2027-01-05", "to": "2027-01-09" }]. "to" is null while paused.
+  pauses         Json              @default("[]")
+  schedules      RoutineSchedule[]
+  tasks          RoutineTask[]
+
+  @@unique([id, userId])
+  @@index([userId, status])
+  @@index([goalId])
+}
+
+/// A schedule and the date it applies from. Changing a schedule adds a row instead of
+/// editing the old one, so past days keep the plan they had. CHECK constraints in the
+/// migration make sure only the fields that belong to `type` are filled in.
+model RoutineSchedule {
+  id            String       @id @default(uuid(7))
+  routineId     String
+  routine       Routine      @relation(fields: [routineId], references: [id], onDelete: Cascade)
+  effectiveFrom DateTime     @db.Date
+  type          ScheduleType
+  /// WEEKDAYS only. ISO weekdays, 1 = Monday ... 7 = Sunday.
+  weekdays      Int[]        @default([]) @db.SmallInt
+  /// FLEXIBLE_WEEKLY only. Completions wanted in each user week, on any days.
+  timesPerWeek  Int?         @db.SmallInt
+  /// MONTHLY only. Days 1-31; a day the month does not have falls on its last day.
+  monthDays     Int[]        @default([]) @db.SmallInt
+  /// CUSTOM_DATES only.
+  customDates   DateTime[]   @default([]) @db.Date
+  createdAt     DateTime     @default(now()) @db.Timestamptz(3)
+  updatedAt     DateTime     @updatedAt @db.Timestamptz(3)
+
+  @@unique([routineId, effectiveFrom])
+}
+
+model RoutineTask {
+  id              String     @id @default(uuid(7))
+  userId          String
+  user            User       @relation(fields: [userId], references: [id], onDelete: Cascade)
+  routineId       String
+  routine         Routine    @relation(fields: [routineId, userId], references: [id, userId], onDelete: Cascade)
+  title           String
+  notes           String?
+  durationMinutes Int?
+  targetValue     Decimal?   @db.Decimal(12, 2)
+  unit            String?
+  points          Int        @default(10)
+  position        Int        @default(0)
+  /// Set when a task joins or leaves a running routine, so other days are not counted.
+  startsOn        DateTime?  @db.Date
+  endsOn          DateTime?  @db.Date
+  createdAt       DateTime   @default(now()) @db.Timestamptz(3)
+  updatedAt       DateTime   @updatedAt @db.Timestamptz(3)
+  logs            HabitLog[]
+
+  @@unique([id, userId])
+  @@index([routineId, position])
+}
+
+/// One row per task per local date, so a repeated completion cannot add points twice.
+model HabitLog {
+  id              String      @id @default(uuid(7))
+  userId          String
+  user            User        @relation(fields: [userId], references: [id], onDelete: Cascade)
+  taskId          String
+  task            RoutineTask @relation(fields: [taskId, userId], references: [id, userId], onDelete: Cascade)
+  date            DateTime    @db.Date
+  status          LogStatus   @default(COMPLETED)
+  durationMinutes Int?
+  value           Decimal?    @db.Decimal(12, 2)
+  note            String?
+  pointsAwarded   Int         @default(0)
+  createdAt       DateTime    @default(now()) @db.Timestamptz(3)
+  updatedAt       DateTime    @updatedAt @db.Timestamptz(3)
+
+  @@unique([taskId, date])
+  @@index([userId, date])
+}
+
+// ---------------------------------------------------------------- challenges
+
+model Challenge {
+  id           String          @id @default(uuid(7))
+  userId       String
+  user         User            @relation(fields: [userId], references: [id], onDelete: Cascade)
+  title        String
+  description  String?
+  /// Which built-in template it began from, if any. The copy is fully editable.
+  templateKey  String?
+  durationDays Int
+  startDate    DateTime        @db.Date
+  status       ChallengeStatus @default(ACTIVE)
+  completedAt  DateTime?       @db.Timestamptz(3)
+  /// Last day of a challenge that was cancelled early.
+  endedOn      DateTime?       @db.Date
+  /// Same shape as Routine.pauses. Paused days move the end date back.
+  pauses       Json            @default("[]")
+  createdAt    DateTime        @default(now()) @db.Timestamptz(3)
+  updatedAt    DateTime        @updatedAt @db.Timestamptz(3)
+  tasks        ChallengeTask[]
+
+  @@unique([id, userId])
+  @@index([userId, status])
+}
+
+model ChallengeTask {
+  id           String         @id @default(uuid(7))
+  userId       String
+  user         User           @relation(fields: [userId], references: [id], onDelete: Cascade)
+  challengeId  String
+  challenge    Challenge      @relation(fields: [challengeId, userId], references: [id, userId], onDelete: Cascade)
+  title        String
+  notes        String?
+  /// DAILY, WEEKDAYS or FLEXIBLE_WEEKLY.
+  frequency    ScheduleType   @default(DAILY)
+  weekdays     Int[]          @default([]) @db.SmallInt
+  timesPerWeek Int?           @db.SmallInt
+  points       Int            @default(10)
+  position     Int            @default(0)
+  /// Set when a task joins or leaves a running challenge.
+  startsOn     DateTime?      @db.Date
+  endsOn       DateTime?      @db.Date
+  createdAt    DateTime       @default(now()) @db.Timestamptz(3)
+  updatedAt    DateTime       @updatedAt @db.Timestamptz(3)
+  logs         ChallengeLog[]
+
+  @@unique([id, userId])
+  @@index([challengeId, position])
+}
+
+model ChallengeLog {
+  id            String        @id @default(uuid(7))
+  userId        String
+  user          User          @relation(fields: [userId], references: [id], onDelete: Cascade)
+  taskId        String
+  task          ChallengeTask @relation(fields: [taskId, userId], references: [id, userId], onDelete: Cascade)
+  date          DateTime      @db.Date
+  pointsAwarded Int           @default(0)
+  note          String?
+  createdAt     DateTime      @default(now()) @db.Timestamptz(3)
+  updatedAt     DateTime      @updatedAt @db.Timestamptz(3)
+
+  @@unique([taskId, date])
+  @@index([userId, date])
+}
+
+// ---------------------------------------------------------------- nutrition
+
+/// Shared, read-only reference catalogue. Filled by `npm run db:seed` from prisma/data/foods.csv.
+model FoodItem {
+  id           String        @id @default(uuid(7))
+  name         String
+  category     String
+  cuisine      String?
+  source       FoodSource    @default(REFERENCE)
+  /// Record id in the source dataset, so each value can be traced.
+  sourceRef    String
+  /// Dataset and original name, or the ingredients of a calculated recipe.
+  sourceName   String        @default("")
+  /// True when the values were calculated from a recipe instead of taken from the source.
+  isEstimate   Boolean       @default(false)
+  /// Hindi and everyday names, for search.
+  keywords     String        @default("")
+  /// Lower-case name and keywords, with a trigram index for fast search.
+  searchText   String        @default("")
+  /// 2 = everyday staple, 1 = Indian dish, 0 = everything else. Decides the order in search.
+  rank         Int         @default(0) @db.SmallInt
+  /// Set for drinks, so that ml can be converted.
+  gramsPerMl   Decimal?      @db.Decimal(6, 3)
+  /// Nutrition below is for exactly this amount.
+  baseQuantity Decimal       @db.Decimal(10, 2)
+  baseUnit     MeasureUnit
+  calories     Decimal       @db.Decimal(10, 2)
+  proteinG     Decimal?      @db.Decimal(10, 2)
+  carbsG       Decimal?      @db.Decimal(10, 2)
+  fatG         Decimal?      @db.Decimal(10, 2)
+  createdAt    DateTime      @default(now()) @db.Timestamptz(3)
+  updatedAt    DateTime      @updatedAt @db.Timestamptz(3)
+  logs         FoodLog[]
+  portions     FoodPortion[]
+
+  @@unique([source, sourceRef])
+  @@index([searchText(ops: raw("gin_trgm_ops"))], type: Gin)
+  @@index([category, name])
+}
+
+/// A portion with a documented weight, such as "1 medium roti = 40 g".
+model FoodPortion {
+  id         String   @id @default(uuid(7))
+  foodItemId String
+  foodItem   FoodItem @relation(fields: [foodItemId], references: [id], onDelete: Cascade)
+  label      String
+  grams      Decimal  @db.Decimal(10, 2)
+  position   Int      @default(0)
+
+  @@unique([foodItemId, label])
+}
+
+model CustomFood {
+  id           String      @id @default(uuid(7))
+  userId       String
+  user         User        @relation(fields: [userId], references: [id], onDelete: Cascade)
+  name         String
+  category     String?
+  source       FoodSource  @default(USER_ENTERED)
+  baseQuantity Decimal     @db.Decimal(10, 2)
+  baseUnit     MeasureUnit
+  calories     Decimal     @db.Decimal(10, 2)
+  proteinG     Decimal?    @db.Decimal(10, 2)
+  carbsG       Decimal?    @db.Decimal(10, 2)
+  fatG         Decimal?    @db.Decimal(10, 2)
+  createdAt    DateTime    @default(now()) @db.Timestamptz(3)
+  updatedAt    DateTime    @updatedAt @db.Timestamptz(3)
+  logs         FoodLog[]
+
+  @@unique([id, userId])
+  @@index([userId, name])
+}
+
+/// Name and nutrition are copied in when logged, so later food edits do not
+/// silently change past diary days.
+model FoodLog {
+  id             String      @id @default(uuid(7))
+  userId         String
+  user           User        @relation(fields: [userId], references: [id], onDelete: Cascade)
+  foodItemId     String?
+  foodItem       FoodItem?   @relation(fields: [foodItemId], references: [id], onDelete: SetNull)
+  customFoodId   String?
+  /// NoAction: the food service unlinks logs before deleting a custom food.
+  customFood     CustomFood? @relation(fields: [customFoodId, userId], references: [id, userId], onDelete: NoAction, onUpdate: NoAction)
+  date           DateTime    @db.Date
+  meal           MealType
+  customMealName String?
+  foodName       String
+  source         FoodSource
+  quantity       Decimal     @db.Decimal(10, 2)
+  unit           MeasureUnit
+  /// Set when a named portion was chosen, for example "1 medium roti".
+  portionLabel   String?
+  /// The same quantity in the food's base unit (g, or the unit of a custom food).
+  amount         Decimal     @db.Decimal(12, 2)
+  calories       Decimal     @db.Decimal(12, 4)
+  proteinG       Decimal?    @db.Decimal(12, 4)
+  carbsG         Decimal?    @db.Decimal(12, 4)
+  fatG           Decimal?    @db.Decimal(12, 4)
+  createdAt      DateTime    @default(now()) @db.Timestamptz(3)
+  updatedAt      DateTime    @updatedAt @db.Timestamptz(3)
+
+  /// Made by the browser for each save, so a repeated request cannot add the food twice.
+  clientKey String?
+
+  @@unique([userId, clientKey])
+  @@index([userId, date, meal])
+  @@index([foodItemId])
+  @@index([customFoodId])
+}
+
+// ---------------------------------------------------------------- fitness and wellness
+
+model WeightLog {
+  id        String   @id @default(uuid(7))
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  date      DateTime @db.Date
+  weightKg  Decimal  @db.Decimal(5, 2)
+  note      String?
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
+  updatedAt DateTime @updatedAt @db.Timestamptz(3)
+
+  @@unique([userId, date])
+}
+
+model WorkoutLog {
+  id              String      @id @default(uuid(7))
+  userId          String
+  user            User        @relation(fields: [userId], references: [id], onDelete: Cascade)
+  date            DateTime    @db.Date
+  type            WorkoutType
+  customName      String?
+  durationMinutes Int
+  distanceKm      Decimal?    @db.Decimal(7, 2)
+  notes           String?
+  createdAt       DateTime    @default(now()) @db.Timestamptz(3)
+  updatedAt       DateTime    @updatedAt @db.Timestamptz(3)
+
+  @@index([userId, date])
+}
+
+/// One row per local date.
+model WellnessLog {
+  id           String   @id @default(uuid(7))
+  userId       String
+  user         User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  date         DateTime @db.Date
+  waterMl      Int?
+  sleepMinutes Int?
+  proteinG     Decimal? @db.Decimal(6, 1)
+  note         String?
+  createdAt    DateTime @default(now()) @db.Timestamptz(3)
+  updatedAt    DateTime @updatedAt @db.Timestamptz(3)
+
+  @@unique([userId, date])
+}
+
+// ---------------------------------------------------------------- notes
+
+model NoteFolder {
+  id        String   @id @default(uuid(7))
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  name      String
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
+  updatedAt DateTime @updatedAt @db.Timestamptz(3)
+  notes     Note[]
+
+  @@unique([id, userId])
+  @@unique([userId, name])
+}
+
+model Note {
+  id        String      @id @default(uuid(7))
+  userId    String
+  user      User        @relation(fields: [userId], references: [id], onDelete: Cascade)
+  folderId  String?
+  /// NoAction: deleting a folder first moves its notes out (note service).
+  folder    NoteFolder? @relation(fields: [folderId, userId], references: [id, userId], onDelete: NoAction, onUpdate: NoAction)
+  title     String
+  content   String      @default("")
+  tags      String[]    @default([])
+  pinned    Boolean     @default(false)
+  createdAt DateTime    @default(now()) @db.Timestamptz(3)
+  updatedAt DateTime    @updatedAt @db.Timestamptz(3)
+
+  @@index([userId, pinned, updatedAt])
+  @@index([folderId])
+}
+
+// ---------------------------------------------------------------- notifications
+
+model Notification {
+  id            String           @id @default(uuid(7))
+  userId        String
+  user          User             @relation(fields: [userId], references: [id], onDelete: Cascade)
+  type          NotificationType
+  title         String
+  body          String
+  href          String?
+  /// Same event = same key, so a retried job cannot notify twice.
+  dedupeKey     String
+  readAt        DateTime?        @db.Timestamptz(3)
+  pushStatus    PushStatus       @default(NONE)
+  pushAttempts  Int              @default(0) @db.SmallInt
+  /// When to try next. Also acts as a lease while one worker is sending.
+  nextAttemptAt DateTime?        @db.Timestamptz(3)
+  sentAt        DateTime?        @db.Timestamptz(3)
+  createdAt     DateTime         @default(now()) @db.Timestamptz(3)
+  updatedAt     DateTime         @updatedAt @db.Timestamptz(3)
+
+  @@unique([userId, dedupeKey])
+  @@index([userId, readAt, createdAt])
+  @@index([pushStatus, nextAttemptAt])
+}
+
+/// One browser or installed app that agreed to receive notifications.
+model PushSubscription {
+  id        String   @id @default(uuid(7))
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  endpoint  String   @unique
+  p256dh    String
+  auth      String
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
+  updatedAt DateTime @updatedAt @db.Timestamptz(3)
+
+  @@index([userId])
+}
+
+// ---------------------------------------------------------------- AI
+
+/// Requests and tokens per user and day. Used for limits and for watching costs.
+model AIUsage {
+  id           String      @id @default(uuid(7))
+  userId       String
+  user         User        @relation(fields: [userId], references: [id], onDelete: Cascade)
+  date         DateTime    @db.Date
+  kind         AIUsageKind
+  requests     Int         @default(0)
+  inputTokens  Int         @default(0)
+  outputTokens Int         @default(0)
+  createdAt    DateTime    @default(now()) @db.Timestamptz(3)
+  updatedAt    DateTime    @updatedAt @db.Timestamptz(3)
+
+  @@unique([userId, date, kind])
+  @@index([date])
+}
+
+model AIConversation {
+  id        String      @id @default(uuid(7))
+  userId    String
+  user      User        @relation(fields: [userId], references: [id], onDelete: Cascade)
+  title     String
+  createdAt DateTime    @default(now()) @db.Timestamptz(3)
+  updatedAt DateTime    @updatedAt @db.Timestamptz(3)
+  messages  AIMessage[]
+
+  @@unique([id, userId])
+  @@index([userId, updatedAt])
+}
+
+model AIMessage {
+  id             String          @id @default(uuid(7))
+  userId         String
+  user           User            @relation(fields: [userId], references: [id], onDelete: Cascade)
+  conversationId String
+  conversation   AIConversation  @relation(fields: [conversationId, userId], references: [id, userId], onDelete: Cascade)
+  role           AIRole
+  content        String
+  /// A structured proposal awaiting the user's confirmation. Never applied on its own.
+  proposal       Json?
+  proposalStatus ProposalStatus?
+  createdAt      DateTime        @default(now()) @db.Timestamptz(3)
+  updatedAt      DateTime        @updatedAt @db.Timestamptz(3)
+
+  @@index([conversationId, createdAt])
+}

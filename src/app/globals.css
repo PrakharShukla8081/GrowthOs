@@ -1,0 +1,92 @@
+@import "tailwindcss";
+@import "@fontsource-variable/onest";
+@import "@fontsource-variable/bricolage-grotesque";
+
+@custom-variant dark (&:is(.dark *, .dark));
+
+/* Design tokens. Components use only these names, never raw colours.
+   tests/contrast.test.ts checks every accent in light and dark mode. */
+:root {
+  color-scheme: light;
+  --background: #f3f5f6;
+  --surface: #ffffff;
+  --surface-2: #e9edef;
+  --foreground: #14191c;
+  --muted-foreground: #525d65;
+  --border: #dadfe3;
+  --input: #858f97;
+  --destructive: #b3261e;
+  --destructive-foreground: #ffffff;
+  --primary: #0a7552;
+  --primary-foreground: #ffffff;
+  --primary-soft: #dcf1e8;
+  --shadow-card: 0 1px 2px rgb(20 25 28 / 0.05);
+  --shadow-pop: 0 12px 32px -8px rgb(20 25 28 / 0.22);
+}
+:root[data-accent="ocean"] { --primary: #1c5bc7; --primary-soft: #e1ebfb; }
+:root[data-accent="violet"] { --primary: #6a3dcc; --primary-soft: #ebe4fa; }
+:root[data-accent="emerald"] { --primary: #0a7552; --primary-soft: #dcf1e8; }
+:root[data-accent="rose"] { --primary: #b9214f; --primary-soft: #fae3ea; }
+:root[data-accent="amber"] { --primary: #8c5200; --primary-soft: #f8e9cf; }
+:root[data-accent="teal"] { --primary: #0b6b77; --primary-soft: #daeff2; }
+
+.dark {
+  color-scheme: dark;
+  --background: #0e1214;
+  --surface: #161b1e;
+  --surface-2: #20272b;
+  --foreground: #e8edef;
+  --muted-foreground: #9ca8af;
+  --border: #293136;
+  --input: #69757d;
+  --destructive: #ff9a90;
+  --destructive-foreground: #2b0503;
+  --primary-foreground: #0b1012;
+  --shadow-card: none;
+  --shadow-pop: 0 16px 40px -8px rgb(0 0 0 / 0.6);
+}
+.dark[data-accent="ocean"] { --primary: #82b1ff; --primary-soft: #182a45; }
+.dark[data-accent="violet"] { --primary: #bba3ff; --primary-soft: #2a2145; }
+.dark[data-accent="emerald"] { --primary: #54d6a2; --primary-soft: #12322a; }
+.dark[data-accent="rose"] { --primary: #ff94b0; --primary-soft: #401c29; }
+.dark[data-accent="amber"] { --primary: #f3b74d; --primary-soft: #38290f; }
+.dark[data-accent="teal"] { --primary: #58d0da; --primary-soft: #11323a; }
+
+@theme inline {
+  --color-background: var(--background);
+  --color-surface: var(--surface);
+  --color-surface-2: var(--surface-2);
+  --color-foreground: var(--foreground);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-border: var(--border);
+  --color-input: var(--input);
+  --color-primary: var(--primary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-primary-soft: var(--primary-soft);
+  --color-destructive: var(--destructive);
+  --color-destructive-foreground: var(--destructive-foreground);
+  --font-sans: "Onest Variable", ui-sans-serif, system-ui, sans-serif;
+  --font-display: "Bricolage Grotesque Variable", "Onest Variable", ui-sans-serif, sans-serif;
+  --radius-control: 0.625rem;
+  --radius-card: 1rem;
+  --shadow-card: var(--shadow-card);
+  --shadow-pop: var(--shadow-pop);
+}
+
+@layer base {
+  * { border-color: var(--border); }
+  html { -webkit-text-size-adjust: 100%; }
+  body { background: var(--background); color: var(--foreground); font-family: var(--font-sans); }
+  h1, h2, h3 { font-family: var(--font-display); letter-spacing: -0.02em; text-wrap: balance; }
+  :focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
+  ::selection { background: var(--primary); color: var(--primary-foreground); }
+  button:not(:disabled), [role="menuitem"], [role="menuitemradio"] { cursor: pointer; }
+}
+
+@layer utilities {
+  .pop { animation: pop 140ms ease-out; }
+}
+@keyframes pop { from { opacity: 0; scale: 0.97; } }
+@media (prefers-reduced-motion: reduce) {
+  *, ::before, ::after { animation-duration: 0.01ms !important; transition-duration: 0.01ms !important; }
+}
